@@ -2732,15 +2732,20 @@ const endIslandTop = (seed, nB, wx, wz) => { const f = endIslandValue(seed, wx, 
 // an end city in each 20-chunk region (Java: spacing 20, separation 11, a triangular spread over 9 chunks) where the
 // island there stands 60 high or more. These outer islands are sparser than Java's, so a low spot tries a few more
 // in the region before giving up (Java always finds land nearly everywhere out there). The old rule's cities stand.
+// where an end city's base stands (Java's getYPositionForFeature): the lowest of the ground at its start and 5 out
+// along its base floor's two sides, one into the ground (Java's first occupied height); it stands only if the ground at
+// its start is 60 high or more
+function endCityY(seed, a, b, nB, x, z, top) { if (LEGACY.ecy) return top + 1; const [i, , j] = ROT_V(5, 0, 5, rng(hash32(seed, a, b, 64)).int(4));
+  return Math.max(60, Math.min(top, endIslandTop(seed, nB, x + i, z), endIslandTop(seed, nB, x, z + j), endIslandTop(seed, nB, x + i, z + j))); } // (never under 60: Java would have no city there; this one is kept)
 function endCityAt(seed, a, b, nA, nB) {
   const r = rng(hash32(seed, a, b, 63)), old = r() <= 0.55, ox = (a * 20 + 3 + r.int(14)) * 16 + 8, oz = (b * 20 + 3 + r.int(14)) * 16 + 8, oh = 18 + r.int(8);
   if (LEGACY.endisl) { if (!old || Math.hypot(ox, oz) < 900) return null; const top = endIslandTopOld(nA, nB, ox, oz); return top >= 60 ? { x: ox, z: oz, y: top + 1, h: oh } : null; } // (the old rule on the old ground)
-  if (old && Math.hypot(ox, oz) >= 900) { const top = endIslandTop(seed, nB, ox, oz); if (top >= 60) return { x: ox, z: oz, y: top + 1, h: oh }; }
+  if (old && Math.hypot(ox, oz) >= 900) { const top = endIslandTop(seed, nB, ox, oz); if (top >= 60) return { x: ox, z: oz, y: endCityY(seed, a, b, nB, ox, oz, top), h: oh }; }
   const q = rng(hash32(seed, a, b, 10387313));
   for (let k = 0; k < 10; k++) {
     const x = (a * 20 + ((q.int(9) + q.int(9)) >> 1)) * 16 + 8, z = (b * 20 + ((q.int(9) + q.int(9)) >> 1)) * 16 + 8;
     if (Math.hypot(x, z) < 900) continue;
-    const top = endIslandTop(seed, nB, x, z); if (top >= 60) return { x, z, y: top + 1, h: 18 + q.int(8) };
+    const top = endIslandTop(seed, nB, x, z); if (top >= 60) return { x, z, y: endCityY(seed, a, b, nB, x, z, top), h: 18 + q.int(8) };
   }
   return null;
 }
@@ -2962,10 +2967,10 @@ function caveBiomes(blocks, meta, seed, cx, cz) {
   // the floor (air over solid) or ceiling (air under solid) nearest a height, for the columns of a patch
   const floorNear = (x, y0, z, r) => { for (let k = 0; k <= r; k++) for (const y of k ? [y0 - k, y0 + k] : [y0]) if (air(x, y, z) && !air(x, y - 1, z) && get(x, y - 1, z) !== 27) return y; return null; };
   const ceilNear = (x, y0, z, r) => { for (let k = 0; k <= r; k++) for (const y of k ? [y0 + k, y0 - k] : [y0]) if (air(x, y, z) && !air(x, y + 1, z) && get(x, y + 1, z) !== 27) return y; return null; };
-  if (anyD) {
+  if (anyD && LEGACY.drip) { // (the old dripstone caves, for a saved chunk's fix)
     const DB = 85, PD = 86;
     // large_dripstone
-    for (let n = ri(10, 48); n-- > 0;) { const s = spotJ(dripAt, 3); if (!s) continue; const [ox, oy, oz] = s, fl = floorOf(ox, oy, oz, 30), ce = ceilOf(ox, oy, oz, 30); if (fl == null || ce == null) continue;
+    for (let n = ri(10, 48); n-- > 0;) { const s = spot(dripAt, 3); if (!s) continue; const [ox, oy, oz] = s, fl = floorOf(ox, oy, oz, 30), ce = ceilOf(ox, oy, oz, 30); if (fl == null || ce == null) continue;
       const gap = ce - fl + 1; if (gap < 6) continue; const rad = Math.max(1, Math.min(ri(3, 19), Math.floor(gap * 0.33), Math.min(ox, 15 - ox, oz, 15 - oz) + 1));
       const hs = 0.4 + R() * 1.6, bluntT = 0.3 + R() * 0.6, bluntG = 0.4 + R() * 0.6, Ht = Math.min(gap, rad * hs * 2.2 + 1), Hg = Math.min(gap, rad * hs * 2.0 + 1);
       for (let dx = -rad; dx <= rad; dx++) for (let dz = -rad; dz <= rad; dz++) { const d = Math.hypot(dx, dz); if (d > rad + 0.3) continue; const x = ox + dx, z = oz + dz; if (!inC(x, z)) continue;
@@ -2973,6 +2978,52 @@ function caveBiomes(blocks, meta, seed, cx, cz) {
         const ht = Math.round(Ht * Math.pow(f, 1 / (1 + bluntT))), hg = Math.round(Hg * Math.pow(f, 1 / (1 + bluntG)));
         for (let k = 0; k < ht; k++) set(x, cTop - k, z, DB); for (let k = 0; k < hg; k++) set(x, cBot + k, z, DB);
         if (rocky(get(x, cTop + 1, z))) set(x, cTop + 1, z, DB); if (rocky(get(x, cBot - 1, z))) set(x, cBot - 1, z, DB); } }
+    // dripstone_cluster
+    for (let n = ri(48, 96); n-- > 0;) { const s = spot(dripAt, 1); if (!s) continue; const [ox, oy, oz] = s, fl = floorOf(ox, oy, oz, 12), ce = ceilOf(ox, oy, oz, 12); if (fl == null || ce == null) continue;
+      const rx = ri(2, 8), rz = ri(2, 8), hBase = ri(3, 6), wet = 0.5 + R() * 0.3, dens = 0.3 + R() * 0.4, layer = ri(2, 4);
+      for (let dx = -rx; dx <= rx; dx++) for (let dz = -rz; dz <= rz; dz++) { const x = ox + dx, z = oz + dz; if (!inC(x, z)) continue; const e = Math.hypot(dx / (rx + 0.5), dz / (rz + 0.5)); if (e > 1) continue;
+        const cTop = ceilOf(x, oy, z, 12), cBot = floorOf(x, oy, z, 12); if (cTop == null || cBot == null) continue;
+        const th = Math.max(1, layer - Math.round(e * 2));
+        for (let k = 1; k <= th; k++) { if (rocky(get(x, cTop + k, z))) set(x, cTop + k, z, DB); if (rocky(get(x, cBot - k, z))) set(x, cBot - k, z, DB); }
+        // a puddle in the floor where it can't leak
+        if (R() < wet * (1 - e) * 0.35 && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, c]) => inC(x + a, z + c) && !air(x + a, cBot - 1, z + c))) { set(x, cBot - 1, z, 27); continue; }
+        if (R() > dens) continue;
+        const gapC = cTop - cBot + 1, bias = Math.round((1 - e) * 3), hT = Math.max(0, Math.min(gapC, hBase + bias + ri(-3, 1))), hG = Math.max(0, Math.min(gapC, hT + ri(-1, 1)));
+        if (hT + hG >= gapC) { const a = Math.max(1, Math.floor(gapC / 2)); for (let k = 0; k < gapC; k++) set(x, cTop - k, z, PD, k < a ? 0 : 1); } // meeting: hanging half and standing half, tip to tip
+        else { for (let k = 0; k < hT; k++) set(x, cTop - k, z, PD, 0); for (let k = 0; k < hG; k++) set(x, cBot + k, z, PD, 1); } } }
+    // pointed_dripstone
+    for (let n = ri(256, 512); n-- > 0;) { const s = spot(dripAt, 1); if (!s) continue; const [ox, oy, oz] = s, up = R() < 0.5, at = up ? floorOf(ox, oy, oz, 12) : ceilOf(ox, oy, oz, 12); if (at == null) continue;
+      const base = up ? at - 1 : at + 1; if (!rocky(get(ox, base, oz))) continue; set(ox, base, oz, DB);
+      for (const [a, c] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (R() < 0.7 && rocky(get(ox + a, base, oz + c))) set(ox + a, base, oz + c, DB);
+      const len = R() < 0.2 ? 2 : 1; for (let k = 0; k < len; k++) { const y = up ? at + k : at - k; if (!air(ox, y, oz) || !air(ox, y + (up ? 1 : -1), oz) && k + 1 < len) break; set(ox, y, oz, PD, up ? 1 : 0); } }
+  }
+  else if (anyD) {
+    const DB = 85, PD = 86, LAVA = 28, WATER = 27;
+    const emptyW = b => b === 0 || b === WATER, emptyWL = b => b === 0 || b === WATER || b === LAVA;
+    const stoneB = b => b === 1 || b === 76 || b === 91 || b === 92 || b === 93 || b === TUFF; // (Java's base_stone_overworld: what dripstone may replace)
+    const baseB = b => b === DB || stoneB(b);
+    // large_dripstone (Java's LargeDripstoneFeature): a cave 4 or more high with its floor and ceiling within 30; the radius
+    // 3-19 (no more than a third of the height), one cone down from the ceiling and one up from the floor, each moved back
+    // into the rock until its base circle is mostly in stone, the cone's height at each radius by Java's dripstone curve,
+    // a lean with the wind on the big blunt ones. (Here each stays in its own chunk: a narrower cone near a chunk's edge.)
+    const dripH = (f, rad, scale, blunt) => { if (f < blunt) f = blunt; const d = f / rad * 0.384, v = scale * (0.75 * Math.pow(d, 4 / 3) - Math.pow(d, 2 / 3) - Math.log(d) / 3); return Math.max(v, 0) / 0.384 * rad; };
+    const embedded = (x, y, z, rad) => { if (emptyWL(get(x, y, z))) return false; for (let g = 0; g < Math.PI * 2; g += 6 / rad) if (emptyWL(get(x + Math.trunc(Math.cos(g) * rad), y, z + Math.trunc(Math.sin(g) * rad)))) return false; return true; };
+    for (let n = ri(10, 48); n-- > 0;) { const s = spotJ(dripAt, 3); if (!s) continue; const [ox, oy, oz] = s, ce = ceilOf(ox, oy, oz, 30), fl = floorOf(ox, oy, oz, 30); if (ce == null || fl == null) continue;
+      const H = ce - fl + 1; if (H < 4) continue;
+      const j = Math.max(3, Math.min(19, Math.floor(H * 0.33))), k = Math.max(3, Math.min(ri(3, 19), j)), edge = Math.min(ox, 15 - ox, oz, 15 - oz) + 1;
+      const scale = 0.4 + R() * 1.6, mk = (up, blunt) => ({ up, x: ox, y: up ? fl : ce, z: oz, rad: Math.min(k, edge), blunt, scale });
+      const top = mk(false, 0.3 + R() * 0.6), bot = mk(true, 0.4 + R() * 0.6);
+      let wx = 0, wz = 0; if (k >= 4 && top.blunt >= 0.6 && bot.blunt >= 0.6) { const f = R() * 0.3, g = R() * Math.PI; wx = Math.cos(g) * f; wz = Math.sin(g) * f; }
+      const wind = (x, y, z) => [Math.floor(x + wx * (oy - y)), Math.floor(z + wz * (oy - y))];
+      const settle = D => { while (D.rad > 1) { let y = D.y; const i = Math.min(10, Math.floor(dripH(0, D.rad, D.scale, D.blunt)));
+          for (let q = 0; q < i; q++) { if (get(D.x, y, D.z) === LAVA) return false; const [a, c] = wind(D.x, y, D.z); if (embedded(a, y, c, D.rad)) { D.y = y; return true; } y += D.up ? -1 : 1; }
+          D.rad = D.rad >> 1; } return false; };
+      const build = D => { for (let dx = -D.rad; dx <= D.rad; dx++) for (let dz = -D.rad; dz <= D.rad; dz++) { const f = Math.hypot(dx, dz); if (f > D.rad) continue;
+          let h = Math.floor(dripH(f, D.rad, D.scale, D.blunt)); if (h <= 0) continue; if (R() < 0.2) h = Math.floor(h * (0.8 + R() * 0.2));
+          let y = D.y, placed = false; const lim = D.up ? tops[Math.max(0, Math.min(15, D.z + dz)) * 16 + Math.max(0, Math.min(15, D.x + dx))] + 1 : 1e9;
+          for (let q = 0; q < h && y < lim; q++) { const [a, c] = wind(D.x + dx, y, D.z + dz), b = get(a, y, c);
+            if (emptyWL(b)) { placed = true; set(a, y, c, DB); } else if (placed && stoneB(b)) break; y += D.up ? 1 : -1; } } };
+      const t1 = settle(top), t2 = settle(bot); if (t1) build(top); if (t2) build(bot); }
     // dripstone_cluster (Java's DripstoneClusterFeature: radius 2-8, height 3-6, density 0.3-0.7, wetness about 0.3,
     // a column's chance 0.1 at the edge up to 1 four in; its spikes half the height at the middle, none 8 out, 3 either way)
     for (let n = ri(48, 96); n-- > 0;) { const s = spotJ(dripAt, 1); if (!s) continue; const [ox, oy, oz] = s, fl = floorOf(ox, oy, oz, 12), ce = ceilOf(ox, oy, oz, 12); if (fl == null || ce == null) continue;
@@ -2982,19 +3033,26 @@ function caveBiomes(blocks, meta, seed, cx, cz) {
         const chance = clampedMap(Math.min(rx - Math.abs(dx), rz - Math.abs(dz)), 0, 4, 0.1, 1);
         const cTop = ceilOf(x, oy, z, 12), cBot = floorOf(x, oy, z, 12); if (cTop == null || cBot == null) continue;
         const th = Math.max(1, Math.round(layer * chance));
-        for (let k = 1; k <= th; k++) { if (rocky(get(x, cTop + k, z))) set(x, cTop + k, z, DB); if (rocky(get(x, cBot - k, z))) set(x, cBot - k, z, DB); }
+        for (let k = 1; k <= th; k++) { if (stoneB(get(x, cTop + k, z))) set(x, cTop + k, z, DB); if (stoneB(get(x, cBot - k, z))) set(x, cBot - k, z, DB); }
         if (R() >= chance) continue;
         // a puddle in the floor where it can't leak (and no stalagmite in it)
         const pool = R() < wet && [[1, 0], [-1, 0], [0, 1], [0, -1]].every(([a, c]) => inC(x + a, z + c) && !air(x + a, cBot - 1, z + c) && get(x + a, cBot - 1, z + c) !== 0);
-        if (pool) set(x, cBot - 1, z, 27);
+        if (pool) set(x, cBot - 1, z, WATER);
         const gapC = cTop - cBot + 1, hT = spike(dx, dz), hG = pool ? 0 : Math.max(0, hT + ri(-1, 1)); /* (a stalagmite within one of the stalactite over it) */
         if (hT && hG && hT + hG >= gapC) { const a = Math.max(1, Math.floor(gapC / 2)); for (let k = 0; k < gapC; k++) set(x, cTop - k, z, PD, k < a ? 0 : 1); } // meeting: hanging half and standing half, tip to tip
         else { for (let k = 0; k < Math.min(hT, gapC - 1); k++) set(x, cTop - k, z, PD, 0); for (let k = 0; k < Math.min(hG, gapC - 1 - hT); k++) set(x, cBot + k, z, PD, 1); } } }
-    // pointed_dripstone
-    for (let n = ri(256, 512); n-- > 0;) { const s = spotJ(dripAt, 1); if (!s) continue; const [ox, oy, oz] = s, up = R() < 0.5, at = up ? floorOf(ox, oy, oz, 12) : ceilOf(ox, oy, oz, 12); if (at == null) continue;
-      const base = up ? at - 1 : at + 1; if (!rocky(get(ox, base, oz))) continue; set(ox, base, oz, DB);
-      for (const [a, c] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (R() < 0.7 && rocky(get(ox + a, base, oz + c))) set(ox + a, base, oz + c, DB);
-      const len = R() < 0.2 ? 2 : 1; for (let k = 0; k < len; k++) { const y = up ? at + k : at - k; if (!air(ox, y, oz) || !air(ox, y + (up ? 1 : -1), oz) && k + 1 < len) break; set(ox, y, oz, PD, up ? 1 : 0); } }
+    // pointed_dripstone (Java's: 192-256 spots, 1-5 tries scattered about each, every try to the floor or the ceiling within
+    // 12; a patch of dripstone blocks spreading from the one it grows from, a spike one high, two one time in five)
+    const patchDB = (x, y, z) => { const pl = (a, b, c) => { if (stoneB(get(a, b, c))) set(a, b, c, DB); }; pl(x, y, z);
+      const D6 = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+      for (const [a, c] of [[0, -1], [1, 0], [0, 1], [-1, 0]]) if (R() <= 0.7) { const p = [x + a, y, z + c]; pl(...p); if (R() <= 0.5) { const d = D6[R.int(6)], q = [p[0] + d[0], p[1] + d[1], p[2] + d[2]]; pl(...q); if (R() <= 0.5) { const e = D6[R.int(6)]; pl(q[0] + e[0], q[1] + e[1], q[2] + e[2]); } } } };
+    const cn = (sd, lo, hi) => Math.max(lo, Math.min(hi, Math.round(normal() * sd)));
+    for (let n = ri(192, 256); n-- > 0;) { const x0c = R.int(16), z0c = R.int(16), y0 = MINY + R.int(256 - MINY);
+      for (let t = ri(1, 5); t-- > 0;) { const x = x0c + cn(3, -10, 10), z = z0c + cn(3, -10, 10); let y = y0 + cn(0.6, -2, 2); if (!inC(x, z) || !dripAt[z * 16 + x] || y > tops[z * 16 + x] - 8) continue;
+        const down = R() < 0.5; if (!emptyW(get(x, y, z))) continue; let q = 0; while (q < 12 && emptyW(get(x, y + (down ? -1 : 1), z))) { y += down ? -1 : 1; q++; } if (q >= 12 && emptyW(get(x, y + (down ? -1 : 1), z))) continue;
+        const ab = baseB(get(x, y + 1, z)), be = baseB(get(x, y - 1, z)); if (!ab && !be) continue; const up = ab && be ? R() < 0.5 : be, d = up ? 1 : -1;
+        patchDB(x, y - d, z); const len = R() < 0.2 && emptyW(get(x, y + d, z)) ? 2 : 1;
+        if (baseB(get(x, y - d, z))) for (let k = 0; k < len; k++) set(x, y + k * d, z, PD, up ? 1 : 0); } }
   }
   if (anyL) {
     const MOSS = 87, CARPET = 1043, VINES = 1044, SPORE = 1045, BDL = 1046, BDS = 1047, SDL = 1048, ROOTED = 1049, HANG = 1050, AZ = 1039, FAZ = 1040;
@@ -5149,24 +5207,29 @@ function jDispenser(c, p, x, y, z, face) {
 // a saved chunk brought up to today's generator: what is still exactly as the old generator made it (its sugar cane, its
 // Nether springs and their running lava) becomes what the generator makes now; the chests are compared on the main thread
 function fixSaved(m) {
-  const B = m.blocks, M = m.meta; let old;
-  LEGACY = { cane: 1, springs: 1, loot: 1 }; try { old = genChunk(m.seed, m.cx, m.cz, m.dim, m.exp); } finally { LEGACY = {}; }
-  const neu = genChunk(m.seed, m.cx, m.cz, m.dim, m.exp); let changed = 0; const srcs = [];
-  if (m.dim === 0) for (let i = 0; i < B.length; i++) { if (B[i] === 36 && old.blocks[i] === 36 && neu.blocks[i] !== 36) { B[i] = neu.blocks[i]; M[i] = neu.meta[i]; changed++; } }
-  if (m.dim === -1) {
-    for (let i = 0; i < B.length; i++) { if (B[i] !== 28) continue;
-      if (M[i] !== 0 && neu.blocks[i] !== 28) { B[i] = 0; M[i] = 0; changed++; } // (running lava: it runs again from the sources that stay)
-      else if (M[i] === 0 && old.blocks[i] === 28 && neu.blocks[i] !== 28) { B[i] = neu.blocks[i]; M[i] = neu.meta[i]; changed++; } } // (a spring the old count added)
-    for (let i = 0; i < B.length; i++) if (B[i] === 28 && M[i] === 0) { const x = i & 15, z = (i >> 4) & 15; if ((x > 0 && B[i - 1] === 0) || (x < 15 && B[i + 1] === 0) || (z > 0 && B[i - 16] === 0) || (z < 15 && B[i + 16] === 0) || (i >= 256 && B[i - 256] === 0)) srcs.push(i); }
-  }
-  if (m.dim === 1 && Math.hypot(m.cx * 16 + 8, m.cz * 16 + 8) > 640) { // the outer islands, now Java's: every cell still as the old ground made it takes the new ground; what a player changed stays
-    let O, N; LEGACY = { endisl: 1 }; try { O = genChunk(m.seed, m.cx, m.cz, 1, m.exp); } finally { LEGACY = {}; } N = genChunk(m.seed, m.cx, m.cz, 1, m.exp);
-    for (let i = 0; i < B.length; i++) if (B[i] === O.blocks[i] && M[i] === O.meta[i] && (B[i] !== N.blocks[i] || M[i] !== N.meta[i])) { B[i] = N.blocks[i]; M[i] = N.meta[i]; changed++; }
-    const ch = r => r.tiles.filter(t => t.t === 'chest').map(t => [t.i, t.loot, t.loot.table || null]);
-    return { blocks: B, meta: M, changed, srcs, oldChests: ch(O), newChests: ch(N), addChests: changed ? ch(N).filter(([i]) => !O.tiles.some(t => t.t === 'chest' && t.i === i) && B[i] === N.blocks[i]) : [] };
-  }
+  const B = m.blocks, M = m.meta, fx = m.fx || 0; let changed = 0; const srcs = [];
+  const gen = L => { LEGACY = L; try { return genChunk(m.seed, m.cx, m.cz, m.dim, m.exp); } finally { LEGACY = {}; } };
   const chests = r => r.tiles.filter(t => t.t === 'chest').map(t => [t.i, t.loot, t.loot.table || null]);
-  return { blocks: B, meta: M, changed, srcs, oldChests: chests(old), newChests: chests(neu) };
+  // every cell still as the old rules made it takes what the new ones make; what a player changed stays
+  const cells = (O, N) => { for (let i = 0; i < B.length; i++) if (B[i] === O.blocks[i] && M[i] === O.meta[i] && (B[i] !== N.blocks[i] || M[i] !== N.meta[i])) { B[i] = N.blocks[i]; M[i] = N.meta[i]; changed++; } };
+  if (m.dim === 1) { // 2: the outer islands as Java's; 3: end cities standing on the lowest of their ground, as Java's
+    if (Math.hypot(m.cx * 16 + 8, m.cz * 16 + 8) <= 640) return { blocks: B, meta: M, changed, srcs, oldChests: [], newChests: [] };
+    const O = gen(fx < 2 ? { endisl: 1, ecy: 1 } : { ecy: 1 }), N = gen({}); cells(O, N);
+    return { blocks: B, meta: M, changed, srcs, oldChests: chests(O), newChests: chests(N), addChests: changed ? chests(N).filter(([i]) => !O.tiles.some(t => t.t === 'chest' && t.i === i) && B[i] === N.blocks[i]) : [] };
+  }
+  const neu = gen({}); let old = null;
+  if (fx < 1) { // 1: sugar cane, Nether springs, loot tables
+    old = gen({ cane: 1, springs: 1, loot: 1 });
+    if (m.dim === 0) for (let i = 0; i < B.length; i++) { if (B[i] === 36 && old.blocks[i] === 36 && neu.blocks[i] !== 36) { B[i] = neu.blocks[i]; M[i] = neu.meta[i]; changed++; } }
+    if (m.dim === -1) {
+      for (let i = 0; i < B.length; i++) { if (B[i] !== 28) continue;
+        if (M[i] !== 0 && neu.blocks[i] !== 28) { B[i] = 0; M[i] = 0; changed++; } // (running lava: it runs again from the sources that stay)
+        else if (M[i] === 0 && old.blocks[i] === 28 && neu.blocks[i] !== 28) { B[i] = neu.blocks[i]; M[i] = neu.meta[i]; changed++; } } // (a spring the old count added)
+      for (let i = 0; i < B.length; i++) if (B[i] === 28 && M[i] === 0) { const x = i & 15, z = (i >> 4) & 15; if ((x > 0 && B[i - 1] === 0) || (x < 15 && B[i + 1] === 0) || (z > 0 && B[i - 16] === 0) || (z < 15 && B[i + 16] === 0) || (i >= 256 && B[i - 256] === 0)) srcs.push(i); }
+    }
+  }
+  if (m.dim === 0 && fx < 3) cells(gen(fx < 1 ? { cane: 1, springs: 1, loot: 1, drip: 1 } : { drip: 1 }), neu); // 3: dripstone caves as Java's
+  return { blocks: B, meta: M, changed, srcs, oldChests: old ? chests(old) : [], newChests: old ? chests(neu) : [] };
 }
 const tileFor = (id, meta, slot) => HASV[id] ? VT[id * 16 + ((meta >> VSH[id]) & 15)] : FT[id * 4 + slot];
 return { rollLoot, isLushCaves, isDripstoneCaves, vanillaState, jMd5, jBiomeKey, jClimateFor, connectsTo, assembleEndCity, setStructs, hasStructs, outpostAt, OREG, oceanSite, TP_KIND, RPREG, ruinedPortalAt, BB, BIOK, caveBiomeAt, SLABS3, SLABS4, STAIRS34, WALLS2, WOOD8, BED_COLORS, bastionAt, BREG, BASTION_KIND, mansionAt, MREG, POT_PLANTS, templeAt, WLOG, isWet, isOceanBio, treasureAt, monumentAt, OCREG, RAIL_ENDS, isRail, railShape, NB, NEWB, CW, CH, SEA, CVOL, MINY, MAXY, CH0, CVOL0, TI, deepFill, noiseCave, ATL, TPR, RT, TOOL, TILES, T, BLOCKS, BID, RTYPE, OPQ, LOP, LEM, SOLID, TINT, FLUID, REPL, FACING, LOGAX, FT, BIOMES, BIO, DIRS, DIR6,
