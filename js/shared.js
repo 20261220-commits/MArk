@@ -3893,6 +3893,7 @@ function meshChunk(B, M, L, bio, opts) {
       }
     } else if (rt === RT.BOX) {
       if (id === 1098 && !(meta & 16)) continue; // standing signs are drawn as rotated meshes on the main thread
+      if (id === 1084 && ((meta >> 2) & 7) === 3 && !opts.icon) continue; // a dragon head: Java's dragon head model, drawn on the main thread (enchtable.js)
       if ((id === 44 || id === 1102 || id === 1094) && !opts.icon) continue; // chests: drawn on the main thread as Java's chest model (lid, latch, large chests as one), see chests.js
       if (MODEL_ELS[id]) modelFaces(id, meta, x, y, z, MODEL_ELS[id](meta), meta & 3, Cu, cFlip);
       else boxFaces(id, meta, x, y, z, shapes(id, meta), Cu, cFlip);
