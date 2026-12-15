@@ -4060,7 +4060,10 @@ function meshChunk(B, M, L, bio, opts) {
         else if (id === 233 && bi === 5) { tile = (meta & 15) >= 8 ? T.composter_ready : T.composter_compost; }
         else if (id === 233 && bi > 0 && F.n[1] > 0) { tile = T.composter_top; }
         else if (id === 224 && bi === 0 && f === 2) { tile = T.hopper_top; }
-        else if (id === 215) { u0 = 0; u1 = 2; v0 = 0; v1 = 16; if (bi === 0) { u0 = 2; u1 = 6; v0 = 2; v1 = 6; } }
+        else if (id === 215) { // block/end_rod.json: the base's sides from (2,6)-(6,7), its ends (2,2)-(6,6); the rod's sides (0,0)-(2,15), its tip (2,0)-(4,2)
+          const ax = (meta & 7) < 2 ? 1 : (meta & 7) < 4 ? 2 : 0, end = F.n[ax] !== 0;
+          if (bi === 0) { u0 = 2; u1 = 6; if (end) { v0 = 2; v1 = 6; } else { v0 = 6; v1 = 7; if (ax !== 1) rot = 1; } }
+          else if (end) { u0 = 2; u1 = 4; v0 = 0; v1 = 2; } else { u0 = 0; u1 = 2; v0 = 0; v1 = 15; if (ax !== 1) rot = 1; } }
         else if (id === 240 && bi === 1) { tile = T.stonecutter_saw; u0 = 1; u1 = 15; v0 = 9; v1 = 16; }
         else if (id === 1054 || id === 1055) { // block/template_campfire.json: bark from rows 0-4 of the log texture, the cut ends from 4-8
           if (bi === 4) tile = id === 1055 ? T.soul_campfire_log_lit : T.campfire_log_lit; else if (bi >= 5) { tile = id === 1055 ? T.soul_fire : T.fire; u0 = 0; u1 = 16; v0 = 0; v1 = 16; }
@@ -4088,6 +4091,9 @@ function meshChunk(B, M, L, bio, opts) {
           const cd = candleOf(id, meta);
           if (cd) tile = bi < cd.n ? (cd.c < 0 ? T.candle : T[COLORS[cd.c] + '_candle']) : cd.lit ? T.candle_flame : T.candle_wick;
           else if (id === 246 && ((meta >> 3) & 15) === 0) { u0 = 0; u1 = 3; v0 = 0; v1 = 16; }
+          else if (id === 246 && ((meta >> 3) & 15) === 1) { // block/lightning_rod.json: the head (0,0)-(4,4) all round, the rod's sides (0,4)-(2,16), its end (0,4)-(2,6)
+            const ax = (meta & 7) < 2 ? 1 : (meta & 7) < 4 ? 2 : 0, end = F.n[ax] !== 0;
+            if (bi === 0) { u0 = 0; u1 = 4; v0 = 0; v1 = 4; } else if (end) { u0 = 0; u1 = 2; v0 = 4; v1 = 6; } else { u0 = 0; u1 = 2; v0 = 4; v1 = 16; if (ax !== 1) rot = 1; } }
         }
         if (id === 57 && f === 2 && (meta & 7) > 0) tile = T.farmland_wet;
         if (id === 51 || id === 57) setTint(0);

@@ -30,6 +30,12 @@ module.exports = async ({ ok, srv, b, lib }) => {
     // a dragon head
     setBlock(X - 4, Y, Z + 4, BID.mob_head, (3 << 2) | 2); for (let i = 0; i < 3; i++) { await new Promise(r => setTimeout(r, 300)); if (typeof enchTableRender === 'function') enchTableRender(0); }
     o.head = DHM.has((X - 4) + ',' + Y + ',' + (Z + 4));
+    // the items: a dragon head as its model, end and lightning rods as their standing 3D models (tip up)
+    o.models = { head: !!R.itemMesh(IID.dragon_head).userData.dragonHead };
+    for (const k of ['end_rod', 'lightning_rod']) { const g = R.blockGeometry(IID[k]), P = g.attributes.position.array; let top = 0, bot = 0, ymin = 1, ymax = -1;
+      for (let i = 0; i < P.length; i += 3) { ymin = Math.min(ymin, P[i + 1]); ymax = Math.max(ymax, P[i + 1]); }
+      for (let i = 0; i < P.length; i += 3) { const w = Math.abs(P[i]); if (P[i + 1] > ymax - 0.01) top = Math.max(top, w); if (P[i + 1] < ymin + 0.01) bot = Math.max(bot, w); }
+      o.models[k] = { flat: !!ITEMS[IID[k]].sprite, tall: +(ymax - ymin).toFixed(2), topWide: top > bot }; }
     return o; });
   console.log(JSON.stringify(r));
   ok(r.book[0] === 1 && r.book[1] === 2 && r.offers > 0, 'a book goes into the enchanting table, one at a time, and gets offers', r);
@@ -38,5 +44,8 @@ module.exports = async ({ ok, srv, b, lib }) => {
   ok(r.landed && r.items === 0, 'it lands on the ground (falling like sand), no item dropped', r);
   ok(r.torch.egg, 'falling onto a torch, it breaks into an item', r.torch);
   ok(r.head, 'a dragon head is drawn as the dragon head model', r.head);
+  ok(r.models.head, 'the dragon head item is the dragon head model (icon and hand)', r.models);
+  ok(!r.models.end_rod.flat && r.models.end_rod.tall > 0.9 && !r.models.end_rod.topWide, 'an end rod item is its standing model, the base at the bottom', r.models.end_rod);
+  ok(!r.models.lightning_rod.flat && r.models.lightning_rod.tall > 0.9 && r.models.lightning_rod.topWide, 'a lightning rod item is its standing model, the head at the top', r.models.lightning_rod);
   ok(!p.errs.length, 'no page errors', p.errs);
 };
