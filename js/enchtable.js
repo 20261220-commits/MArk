@@ -68,7 +68,7 @@ function enchTableRender(alpha) {
     const br = typeof lightBright === 'function' ? lightBright(s.x + .5, s.y + 1, s.z + .5) : 1;
     s.mesh.traverse(o => { if (o.isMesh && R.setMeshLight) R.setMeshLight(o, br); });
   }
-  enchGlyphRender(alpha);
+  enchGlyphRender(alpha); dragonHeadRender();
 }
 // ---------- the glyphs ----------
 // Java picks blocks around the player at random for animateTick (667 a tick, close ones more often); a table gets a turn
@@ -101,5 +101,34 @@ function enchGlyphRender(alpha) {
     if (!q.sp) { q.sp = new THREE.Sprite(glyphTex(q.g).clone()); q.sp.scale.setScalar(0.1 * (Math.random() * 0.5 + 0.2) * 2 + 0.05); q.sp.material.color.setRGB(0.9 * q.c, 0.9 * q.c, q.c); scene.add(q.sp); }
     const f = 1 - (q.age + alpha) / q.life, f1 = (1 - f) ** 4; // (EnchantmentTableParticle: from the shelf toward the book, sinking at the end)
     q.sp.position.set(q.x0 + q.vx * f, q.y0 + q.vy * f - f1 * 1.2, q.z0 + q.vz * f);
+  }
+}
+// ---------- dragon heads ----------
+// Java's DragonHeadModel (the dragon's own head and jaw, its 256 x 256 texture) as SkullBlockRenderer draws it: three
+// quarters size, standing on the block's floor at its middle, the snout reaching out past the block the way it faces
+const DRAGON_HEADS = trackBlocks(BID.mob_head), DHM = new Map(); let DHM_TEX = null;
+MCMODELS.dragon_head = { tex: 'dragon', tw: 256, th: 256, parts: [
+  { n: 'head', o: [0, 24, 0], b: [[112, 30, -8, -8, -10, 16, 16, 16], [176, 44, -6, -1, -24, 12, 5, 16], [112, 0, -5, -3, -22, 2, 2, 4, 0, 1], [112, 0, 3, -3, -22, 2, 2, 4], [0, 0, -5, -12, -4, 2, 4, 6, 0, 1], [0, 0, 3, -12, -4, 2, 4, 6]] },
+  { n: 'jaw', p: 'head', o: [0, 4, -8], b: [[176, 65, -6, 0, -16, 12, 4, 16]] }] };
+function dragonHeadTexture() {
+  const t = typeof packTexture === 'function' && packTexture('dragon'); if (t) return t;
+  if (DHM_TEX) return DHM_TEX;
+  const c = document.createElement('canvas'); c.width = c.height = 256; const g = c.getContext('2d'); // (no jar: dark scales, as the dragon looks)
+  g.fillStyle = '#18181c'; g.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 2) for (let x = 0; x < 256; x += 2) { const v = 24 + ((x * 7 + y * 13) % 11); g.fillStyle = `rgb(${v},${v},${v + 6})`; g.fillRect(x, y, 1, 1); }
+  g.fillStyle = '#c070e0'; g.fillRect(130, 52, 3, 1); g.fillRect(139, 52, 3, 1); // (the eyes on the head's front)
+  const tx = new THREE.CanvasTexture(c); tx.magFilter = tx.minFilter = THREE.NearestFilter; tx.generateMipmaps = false; tx.flipY = false;
+  return DHM_TEX = tx;
+}
+function dragonHeadRender() {
+  for (const [k, s] of DHM) { const [x, y, z] = k.split(',').map(Number);
+    if (!DRAGON_HEADS.has(k) || getBlock(x, y, z) !== BID.mob_head || ((getMeta(x, y, z) >> 2) & 7) !== 3 || Math.hypot(x - PL.x, z - PL.z) > 96) { scene.remove(s.mesh); DHM.delete(k); } }
+  for (const k of DRAGON_HEADS) {
+    const [x, y, z] = k.split(',').map(Number), m = getMeta(x, y, z); if (((m >> 2) & 7) !== 3 || Math.hypot(x - PL.x, z - PL.z) > 96) continue;
+    let s = DHM.get(k);
+    if (!s) { const geos = mcModelGeos('dragon_head', MCMODELS.dragon_head), mesh = new THREE.Mesh(geos.m, new THREE.MeshBasicMaterial({ map: dragonHeadTexture(), vertexColors: true, alphaTest: 0.1 }));
+      const root = new THREE.Group(); mesh.scale.setScalar(0.75); mesh.position.y = 0.375; root.add(mesh); scene.add(root); s = { mesh: root }; DHM.set(k, s); }
+    s.mesh.position.set(x + .5, y, z + .5); s.mesh.rotation.y = -(m & 3) * Math.PI / 2;
+    const br = typeof lightBright === 'function' ? lightBright(x + .5, y + .5, z + .5) : 1; s.mesh.traverse(o => { if (o.isMesh && R.setMeshLight) R.setMeshLight(o, br); });
   }
 }

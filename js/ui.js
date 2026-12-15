@@ -105,7 +105,7 @@ function renderHud(dt) {
   const xpHide = !surv || PL.mode === 'creative', hudHide = !!UI.hideHud, hbHide = PL.mode === 'spectator', hs0 = '' + surv + xpHide + hudHide + hbHide;
   if (UI.hudState !== hs0) { UI.hudState = hs0; $('bars').hidden = !surv; $('xpbar').hidden = xpHide; $('hud').hidden = hudHide; $('hotbar').hidden = hbHide; } // DOM writes only on a change
   const h = PL.held(), hid = h ? h.id : 0;
-  if (hid !== lastHeld) { lastHeld = hid; heldNameT = 2.5; $('heldName').textContent = hid ? itemName(hid) : ''; }
+  { const k = hid ? hid + ':' + (h.name || '') : 0; if (k !== lastHeld) { lastHeld = k; heldNameT = 2.5; const el = $('heldName'); el.textContent = hid ? h.name || itemName(hid) : ''; el.style.fontStyle = hid && h.name ? 'italic' : ''; } } // (a name from the anvil, in italics as Java shows it)
   heldNameT -= dt; setStyle($('heldName'), 'opacity', '' + Math.max(0, Math.min(1, Math.round(heldNameT * 20) / 20)));
   setStyle($('hsel'), 'transform', `translateX(calc(${INV.sel} * 20px * var(--s)))`);
   if (!UI.hudDirty) return;

@@ -49,7 +49,7 @@ function buildSlots(type, ctx) {
     if (e.chest) for (let i = 0; i < e.items.length; i++) L.push(slotRef(e.items, i, { group: 'cont' }));
   } else if (type === 'enchant') {
     ctx.items = ctx.items || [null, null];
-    L.push(slotRef(ctx.items, 0, { group: 'ein', accepts: st => !st || (enchKinds(st.id).length && !st.e && st.id !== IID.shield), max: 1 }));
+    L.push(slotRef(ctx.items, 0, { group: 'ein', max: 1 })); // (Java's EnchantmentMenu: anything goes in, one at a time; only what can take an enchantment gets offers)
     L.push(slotRef(ctx.items, 1, { group: 'elapis', accepts: st => !st || st.id === IID.lapis_lazuli }));
   } else if (type === 'anvil') {
     ctx.items = ctx.items || [null, null]; ctx.name = ctx.name || '';

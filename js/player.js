@@ -439,6 +439,7 @@ function interactTick() {
   if (IN.attack && !PL.sleeping && TARGET && TARGET.type === 'block' && MINE.cd <= 0 && PL.mode !== 'adventure') { // adventure mode: no breaking blocks
     const t = TARGET;
     if (creative()) { breakBlock(t.x, t.y, t.z); MINE.cd = 5; }
+    else if (t.id === BID.dragon_egg) { dragonEggTeleport(t.x, t.y, t.z); MINE.prog = 0; MINE.id = -1; MINE.cd = 5; R.hand.swing = Math.max(R.hand.swing, 0.01); } // (Java: hitting the egg sends it off instead of breaking it)
     else {
       if (MINE.x !== t.x || MINE.y !== t.y || MINE.z !== t.z || MINE.id !== t.id) { MINE.x = t.x; MINE.y = t.y; MINE.z = t.z; MINE.id = t.id; MINE.prog = 0; MINE.ticks = 0; }
       const need = breakTicks(t.id, held, PL.onGround || PL.flying, PL.eyeFluid === 1, t.m);
@@ -465,6 +466,18 @@ function interactTick() {
   }
 }
 function swing() { if (R.hand.swing <= 0 || R.hand.swing < 0.5) R.hand.swing = 1; }
+// Java's DragonEggBlock.teleport: up to 1000 tries at a spot within 15 across and 7 up or down; the first that is air
+// takes the egg (which then falls as sand does), portal sparks drawn along the way
+function dragonEggTeleport(x, y, z) {
+  for (let i = 0; i < 1000; i++) {
+    const r = n => Math.floor(Math.random() * n), nx = x + r(16) - r(16), ny = y + r(8) - r(8), nz = z + r(16) - r(16);
+    if (ny < MINY || ny >= MAXY || !isLoaded(nx, nz) || getBlock(nx, ny, nz) !== 0) continue;
+    const m = getMeta(x, y, z); setBlock(x, y, z, 0); setBlock(nx, ny, nz, BID.dragon_egg, m); schedule(nx, ny, nz, 2); /* (Java's FallingBlock.onPlace: it falls if there's nothing under it) */
+    for (let j = 0; j < 128; j++) { const f = j / 127; R.simpleParticle(nx + (x - nx) * f + Math.random() - .5 + .5, ny + (y - ny) * f + Math.random() - .5 + .5, nz + (z - nz) * f + Math.random() - .5 + .5, [0.6, 0.2, 0.9], { kind: 'portal', size: 0.1, vy: (Math.random() - .5) * 0.4, grav: 0, life: 0.8 }); }
+    return true;
+  }
+  return false;
+}
 function onAttackPress() {
   swing();
   const t = TARGET;
@@ -590,6 +603,7 @@ function interactBlock(t, dry) {
   if (isHive(id)) { const h = PL.held(); if ((m >> 2) >= 5 && h && (h.id === IID.glass_bottle || h.id === IID.shears)) { if (!dry) hiveUse(t, h); return true; } return false; }
   if (id === BID.sweet_berry_bush && (m & 3) >= 2 && !(PL.held() && PL.held().id === IID.bone_meal)) { if (!dry) berryUse(t); return true; }
   { const r = blocks6Use(t, PL.held(), dry); if (r !== null) return r; }
+  if (id === BID.dragon_egg && PL.mode !== 'spectator') { if (!dry) { dragonEggTeleport(x, y, z); swing(); } return true; } // (Java: using the egg sends it off too)
   switch (id) {
     case 198: case 246: { const cd = S.candleOf(id, m); if (!cd || !cd.lit || PL.held()) return false; if (!dry) { setBlock(x, y, z, ...S.candleBlock(cd.c, cd.n, 0)); play('fizz', { vol: 0.4 }); } return true; }
     case BID.cauldron: { // buckets fill and empty it (water, lava, powder snow)
