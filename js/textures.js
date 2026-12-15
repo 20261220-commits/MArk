@@ -823,3 +823,5 @@ const crackCanvases = [];
     crackCanvases.push(c);
   }
 })();
+// the dragon egg without a jar: near black, purple specks (Java's block/dragon_egg)
+PAINT.dragon_egg = r => { for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const v = 12 + r.int(14); P(x, y, [v, v - 4, v + 8]); } for (let i = 0; i < 22; i++) P(r.int(16), r.int(16), pal(r, [[60, 20, 80], [90, 40, 120], [40, 10, 55]])); };

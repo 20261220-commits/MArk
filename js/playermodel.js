@@ -267,7 +267,7 @@ function heldTransform(id, left, isBlock) {
   const s = left ? -1 : 1, M = new THREE.Matrix4(), t = new THREE.Matrix4();
   M.copy(FLIP3).multiply(t.makeRotationX(-90 * DEG)).multiply(t.makeRotationY(180 * DEG)).multiply(t.makeTranslation(s / 16, 0.125, -0.625));
   // display: block [75,45,0] [0,2.5,0] 0.375 · handheld [0,-90,55] [0,4,0.5] 0.85 · generated [0,0,0] [0,3,1] 0.55
-  const [rot, tr, sc] = id === IID.shield ? [[0, 90, 0], left ? [10, 6, 12] : [10, 6, -4], 1] : isBlock ? [[75, 45, 0], [0, 2.5, 0], 0.375] : HANDHELD(id) ? [[0, -90, 55], [0, 4, 0.5], 0.85] : [[0, 0, 0], [0, 3, 1], 0.55]; // shield.json thirdperson_*hand
+  const [rot, tr, sc] = ITEMS[id] && ITEMS[id].key === 'dragon_head' ? [[0, 180, 0], [0, -1, 2], 0.5] /* (item/dragon_head.json thirdperson_righthand) */ : id === IID.shield ? [[0, 90, 0], left ? [10, 6, 12] : [10, 6, -4], 1] : isBlock ? [[75, 45, 0], [0, 2.5, 0], 0.375] : HANDHELD(id) ? [[0, -90, 55], [0, 4, 0.5], 0.85] : [[0, 0, 0], [0, 3, 1], 0.55]; // shield.json thirdperson_*hand
   M.multiply(t.makeTranslation(s * tr[0] / 16, tr[1] / 16, tr[2] / 16));
   // (Transformation.apply(leftHanded) turns the left hand's display round; a tool's model (item/handheld.json) gives its
   // left hand the right's turned round already, so the two cancel: held in the left hand it is turned like in the right,

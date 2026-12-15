@@ -411,7 +411,9 @@ function meshedBlockGeometry(id, meta, single) {
 function blockGeometry(iid) { // iid: an item id (variant items resolve to their block and meta)
   if (blockGeoCache[iid]) return blockGeoCache[iid];
   const it = ITEMS[iid], id = it && it.place != null && it.block ? it.place : iid, vmeta = it && it.vi ? it.vi << S.VSH[id] : 0;
-  if (!BOX_ICON(id) && id !== S.BID.oak_door) { const g = meshedBlockGeometry(id, vmeta); if (g) return blockGeoCache[iid] = g; }
+  // the item models that stand up (Java's block/end_rod and block/lightning_rod: tip up)
+  const up = id === S.BID.end_rod ? 1 : it && it.key === 'lightning_rod' ? 1 : 0;
+  if ((!BOX_ICON(id) || id === S.BID.end_rod) && id !== S.BID.oak_door) { const g = meshedBlockGeometry(id, vmeta | up); if (g) return blockGeoCache[iid] = g; }
   const pos = [], uv = [], shade = [], tintA = [];
   const boxes = S.shapes(id, (DEFAULT_META[id] || 0) | vmeta) || [[0, 0, 0, 16, 16, 16]];
   const tint = DEFAULT_TINT[S.TINT[id]] || [255, 255, 255];
@@ -460,8 +462,21 @@ function shieldMesh() {
   m.userData.isBlock = false; m.userData.shield = true; return m;
 }
 R.shieldMesh = shieldMesh;
+// the dragon head item: Java draws it with the builtin skull renderer, the dragon head model (enchtable.js) at three
+// quarters size standing on the bottom of the item's block, turned round (SkullBlockRenderer's 180)
+let dragonItemGeo = null;
+function dragonHeadItemGeo() {
+  if (dragonItemGeo) return dragonItemGeo;
+  if (typeof mcModelGeos !== 'function' || !MCMODELS.dragon_head) return null;
+  const g = mcModelGeos('dragon_head', MCMODELS.dragon_head).m.clone(); if (g.attributes.skinIndex) { g.deleteAttribute('skinIndex'); g.deleteAttribute('skinWeight'); }
+  g.applyMatrix4(new THREE.Matrix4().makeScale(0.75, 0.75, 0.75)); g.applyMatrix4(new THREE.Matrix4().makeRotationY(Math.PI)); g.applyMatrix4(new THREE.Matrix4().makeTranslation(0, -0.125, 0));
+  return dragonItemGeo = g;
+}
+function dragonHeadItemMat() { return new THREE.MeshBasicMaterial({ map: typeof dragonHeadTexture === 'function' ? dragonHeadTexture() : null, vertexColors: true, alphaTest: 0.1 }); }
+const isDragonHeadItem = id => ITEMS[id] && ITEMS[id].key === 'dragon_head';
 function itemMesh(id) {
   if (id === IID.shield && typeof boxGeo === 'function') return shieldMesh();
+  if (isDragonHeadItem(id) && dragonHeadItemGeo()) { const m = new THREE.Mesh(dragonHeadItemGeo(), dragonHeadItemMat()); m.userData.isBlock = true; m.userData.dragonHead = true; return m; }
   const d = ITEMS[id];
   const isBlock = d && d.block && !d.sprite;
   const m = new THREE.Mesh(isBlock ? blockGeometry(id) : itemGeometry(id), isBlock ? blockMaterial() : itemSpriteMatBase.clone());
@@ -492,8 +507,8 @@ function renderBlockIcons() {
   ids.forEach((id, i) => {
     const x = (i % cols) * ICON, y = Hd - (Math.floor(i / cols) + 1) * ICON;
     rt.viewport.set(x, y, ICON, ICON); rt.scissor.set(x, y, ICON, ICON);
-    mesh.geometry = blockGeometry(id);
-    const head = /_(skull|head)$/.test(ITEMS[id].key), s = id === S.BID.oak_door ? 0.55 : mesh.geometry.userData.long ? 0.66 : head ? 1.6 : /_button$/.test(ITEMS[id].key) ? 2.2 : 1; /* buttons: Java's button_inventory model is drawn larger */ mesh.scale.set(s, s, s); mesh.position.y = head ? 0.25 * s : 0; // beds: template_bed's gui scale against a block's; heads: template_skull draws the head at full size
+    const dh = isDragonHeadItem(id) && dragonHeadItemGeo(); mesh.geometry = dh || blockGeometry(id); mesh.material = dh ? (R.dhMat || (R.dhMat = dragonHeadItemMat())) : mat;
+    const head = /_(skull|head)$/.test(ITEMS[id].key), s = id === S.BID.oak_door ? 0.55 : mesh.geometry.userData.long ? 0.66 : dh ? 0.96 : head ? 1.6 : /_button$/.test(ITEMS[id].key) ? 2.2 : 1; /* buttons: Java's button_inventory model is drawn larger */ mesh.scale.set(s, s, s); mesh.position.y = head ? 0.25 * s : 0; // beds: template_bed's gui scale against a block's; heads: template_skull draws the head at full size
     renderer.setRenderTarget(rt); renderer.render(sc, cam);
   });
   const buf = new Uint8Array(Wd * Hd * 4);
@@ -600,6 +615,7 @@ function updateHand(dt, mainId, light, bobX, bobY, offId = 0, active = 0) {
       }
       // the item model's first-person display transform, mirrored for the left hand like Transformation.apply(leftHanded)
       if (H.mesh.userData.shield) { const L = f < 0; hT(f * (L ? 10 : -10) / 16, (L ? 0 : 2) / 16, -10 / 16); hY(f * 180); hZ(f * 5); hmul(HT.makeScale(1.25, 1.25, 1.25)); } // shield.json firstperson_*hand
+      else if (H.mesh.userData.dragonHead) hY(180); // (item/template_skull.json has no first-person display: the head at its own size, its face toward the player as the skull renderer turns it)
       else if (H.mesh.userData.isBlock) { hY(f > 0 ? 45 : -225); hmul(HT.makeScale(0.4, 0.4, 0.4)); }
       else { const rs = typeof HANDHELD === 'function' && HANDHELD(H.id) ? 1 : f; /* (a tool: item/handheld.json's left-hand display is the right's turned round, which apply() turns back) */ hT(f * 1.13 / 16, 3.2 / 16, 1.13 / 16); hY(rs * -90); hZ(rs * 25); hmul(HT.makeScale(0.68, 0.68, 0.68)); }
       H.mesh.matrix.identity();
