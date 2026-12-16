@@ -731,10 +731,19 @@ function useItem(first) {
   const t = TARGET, h = PL.held(), d = h && ITEMS[h.id];
   if (d && h.id === IID.map && !(t && t.type === 'block' && interactBlock(t, true))) { useEmptyMap(); return; }
   if (first && items6Use(t, h, d)) return;
-  // armour (and the elytra) in hand, right-clicked: worn, if that slot is empty (Java 1.18's ArmorItem.use; a block that
-  // does something on a click, or a creature, comes first)
-  if (first && d && d.armor && !INV.armor[d.armor.slot] && !(t && t.type === 'ent') && !(t && t.type === 'block' && interactBlock(t, true))) {
-    INV.armor[d.armor.slot] = { ...h, n: 1 }; if (h.n > 1) h.n--; else INV.slots[INV.sel] = null; play('place', { mat: d.armor.mat === 'leather' || d.elytra ? 'wool' : 'metal', vol: 0.7 }); swing(); UI.hudDirty = true; return; }
+  // armour, the elytra, a head or a carved pumpkin in hand, right-clicked: put on, and what was worn there comes to the
+  // hand in its place (Java's Equipable.swapWithEquipmentSlot: not off a curse of binding outside creative, not for the
+  // very same item; in creative the held one stays and is copied on). A block that does something on a click, or a
+  // creature, comes first.
+  const wearSlot = d ? (d.armor ? d.armor.slot : typeof isHeadwear === 'function' && isHeadwear(h.id) ? 0 : -1) : -1;
+  if (first && wearSlot >= 0 && (d.armor || !t) /* (a head or pumpkin aimed at a block is placed) */ && !(t && t.type === 'ent') && !(t && t.type === 'block' && interactBlock(t, true))) {
+    const worn = INV.armor[wearSlot], same = worn && JSON.stringify({ ...worn, n: 1 }) === JSON.stringify({ ...h, n: 1 });
+    if (!same && !(worn && !creative() && enchLv(worn, 'binding_curse'))) {
+      INV.armor[wearSlot] = { ...h, n: 1 };
+      if (creative()) { if (worn) INV.slots[INV.sel] = worn; }
+      else if (h.n > 1) { h.n--; if (worn) INV.giveOrDrop(worn); }
+      else INV.slots[INV.sel] = worn || null;
+      play('place', { mat: d.armor && (d.armor.mat === 'leather' || d.elytra) ? 'wool' : d.armor ? 'metal' : 'stone', vol: 0.7 }); swing(); UI.hudDirty = true; return; } }
   if (d && h.id === IID.goat_horn && !(t && t.type === 'block' && interactBlock(t, true)) && !(t && t.type === 'ent')) { if (first && !(PL.hornT > performance.now())) { PL.hornT = performance.now() + 7000; play('goat_horn'); swing(); UI.flash('염소 뿔을 불었습니다'); } else if (first) UI.flash('염소 뿔을 다시 불려면 잠시 기다리세요'); return; } // 7 seconds between calls (Java)
   if (d && d.egg && MOBDEF[d.egg] && t) {
     if (t.type === 'ent' && t.e.kind === 'mob' && t.e.type === d.egg) { const b = spawnMob(d.egg, t.e.x, t.e.y, t.e.z, { baby: true }); if (b) b.baby = true; }
