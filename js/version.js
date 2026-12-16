@@ -1,2 +1,2 @@
 // written by tools/build.js: when this game was built (Korean time)
-const NEMO_VERSION = '2026.12.15 15:20';
+const NEMO_VERSION = '2026.12.16 16:07';
