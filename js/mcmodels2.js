@@ -261,9 +261,10 @@ function mcmodels2Tick() { mcSkinTick(); if (W.tickN % 10 === 0) for (const e of
 const baseRot = (p, ax) => p.userData.base ? p.userData.base[ax] : 0;
 for (const k of ['cat', 'ocelot']) if (MOBDEF[k]) MOBDEF[k].anim = (e, P) => {
   if (!e.mesh.userData.mc) return catAnim(e, P);
-  if (P.tail) P.tail.rotation.x = baseRot(P.tail, 'x') + (e.sitting ? -0.9 : Math.sin(e.walk * 0.4) * 0.15);
-  if (P.body) P.body.rotation.x = baseRot(P.body, 'x') + (e.sitting ? 0.785 : 0);
-  if (e.sitting) { e.mesh.position.y -= 0.1; for (const n of ['rleg2', 'lleg2']) if (P[n]) P[n].rotation.x = -1.57; }
+  if (k === 'cat') catCollar(e, P); const sit = e.sitting || e.perchSit;
+  if (P.tail) P.tail.rotation.x = baseRot(P.tail, 'x') + (sit ? -0.9 : Math.sin(e.walk * 0.4) * 0.15);
+  if (P.body) P.body.rotation.x = baseRot(P.body, 'x') + (sit ? 0.785 : 0);
+  if (sit) { e.mesh.position.y -= 0.1; for (const n of ['rleg2', 'lleg2']) if (P[n]) P[n].rotation.x = -1.57; }
 };
 if (MOBDEF.panda) { const old = MOBDEF.panda.anim; MOBDEF.panda.anim = (e, P) => {
   if (!e.mesh.userData.mc) return old && old(e, P);

@@ -465,7 +465,7 @@ function interactTick() {
     else if (USE.kind === 'place' && USE.placeCd <= 0) { useItem(false); }
   }
 }
-function swing() { if (R.hand.swing <= 0 || R.hand.swing < 0.5) R.hand.swing = 1; }
+function swing() { USE.acted = true; if (R.hand.swing <= 0 || R.hand.swing < 0.5) R.hand.swing = 1; }
 // Java's DragonEggBlock.teleport: up to 1000 tries at a spot within 15 across and 7 up or down; the first that is air
 // takes the egg (which then falls as sand does), portal sparks drawn along the way
 function dragonEggTeleport(x, y, z) {
@@ -565,6 +565,9 @@ function onUsePress() {
   if (offhandUse(onUsePress)) return; // the off hand takes the click when the main hand has nothing to do
   const h = PL.held(), d = h && ITEMS[h.id];
   if (PL.sleeping) return;
+  // a creature aimed at comes before eating (Java's Player.interactOn, then the item's own use): fish fed to a cat, wheat
+  // to a cow, a bucket of milk taken from a cow, though the player is hungry; when it takes nothing, the food is eaten
+  if (d && (d.food || d.drink || h.id === IID.milk_bucket) && TARGET && TARGET.type === 'ent') { USE.acted = false; useItem(true); if (USE.acted) { USE.kind = 'place'; return; } }
   // eat / drink
   const plantBerries = d && h.id === IID.glow_berries && TARGET && TARGET.type === 'block' && (TARGET.ny === -1 || TARGET.id === BID.cave_vines); // aimed at a ceiling: plant instead of eating
   if (d && d.drink) { if (!(TARGET && TARGET.type === 'block' && (TARGET.id === BID.cauldron && h.id === POTION.water.items.potion || interactBlock(TARGET, true)))) { USE.kind = 'eat'; USE.t = 0; } return; }
@@ -636,8 +639,8 @@ function interactBlock(t, dry) {
     case BID.stonecutter: if (!dry) UI.openScreen('stonecutter', { x, y, z }); return true;
     case BID.cartography_table: if (!dry) UI.openScreen('cartography', { x, y, z }); return true;
     case BID.furnace: case BID.lit_furnace: if (!dry) { if (!getTile(x, y, z)) setTile(x, y, z, newFurnace()); UI.openScreen('furnace', { x, y, z }); } return true;
-    case BID.trapped_chest: if (!dry) openChest(x, y, z, true); return true;
-    case BID.chest: if (!dry) { piglinAnger(x, y, z); openChest(x, y, z, false); } return true;
+    case BID.trapped_chest: if (!dry && !catBlocksChest(x, y, z)) openChest(x, y, z, true); return true;
+    case BID.chest: if (!dry && !catBlocksChest(x, y, z)) { piglinAnger(x, y, z); openChest(x, y, z, false); } return true;
     case BID.iron_door: return false;
     case BID.oak_door: if (!dry) { const oy = m & 8 ? -1 : 1; setMeta(x, y, z, m ^ 4); if (getBlock(x, y + oy, z) === id) setMeta(x, y + oy, z, getMeta(x, y + oy, z) ^ 4); play('door'); } return true;
     case BID.red_bed: if (!dry) trySleep(x, y, z); return true;
@@ -667,6 +670,8 @@ function chestJoin(x, y, z) {
     if (getBlock(px, y, pz) !== b || (pm & 3) !== f || chestPair(px, y, pz)) continue;
     setMeta(px, y, pz, (pm & ~12) | (side > 0 ? 8 : 4)); setMeta(x, y, z, (getMeta(x, y, z) & ~12) | (side > 0 ? 4 : 8)); return; }
 }
+// a cat sitting on the chest (or on its other half) keeps it shut
+function catBlocksChest(x, y, z) { if (typeof catOnChest !== 'function') return false; const pr = chestPair(x, y, z); return (pr ? [pr.left, pr.right] : [[x, y, z]]).some(([a, b, c]) => catOnChest(a, b, c)); }
 function openChest(x, y, z, trapped) {
   const pr = chestPair(x, y, z), parts = pr ? [pr.left, pr.right] : [[x, y, z]];
   for (const [a, b, c] of parts) { if (!getTile(a, b, c)) setTile(a, b, c, { type: 'chest', items: new Array(27).fill(null) }); if (trapped) { setMeta(a, b, c, getMeta(a, b, c) | 32); rsNotify(a, b, c); rsNotify(a, b - 1, c); } }

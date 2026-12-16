@@ -161,39 +161,98 @@ const CAT_M = autoModel(v => {
     ['rleg2', [1.1, 5, 4], [-1, -5, -1, 2, 5, 2], a], ['lleg2', [-1.1, 5, 4], [-1, -5, -1, 2, 5, 2], a],
   ];
 });
+// Java's Cat: strays keep away from players (16 blocks, running inside 7) unless tempted with raw cod or salmon, which
+// draws them close as long as the player holds still (TemptGoal with canScare: a step of more than 0.1 or a turn of
+// more than 5 degrees within 6 blocks scares it off for 5 seconds); a third of the fish tame it. Strays hunt rabbits
+// and baby turtles. A tame cat follows (10 blocks to 5, a jump past 12), sits when told, now and then goes to sit on
+// a chest (which then won't open), a lit furnace or the foot of a bed for up to a minute, is healed by fish, breeds
+// on fish, wears a collar that a dye recolours, and takes no fall damage
+const CAT_FISH = h => !!h && (h.id === IID.cod || h.id === IID.salmon);
+function catPerchOk(x, y, z, self) {
+  const b = getBlock(x, y, z);
+  if (b === BID.chest || b === BID.trapped_chest) return !(UI.screen === 'chest' && GUI.ctx && GUI.ctx.x === x && GUI.ctx.y === y && GUI.ctx.z === z) && !ENT.some(o => o !== self && o.type === 'cat' && o.perch && o.perch[0] === x && o.perch[1] === y && o.perch[2] === z);
+  if (b === BID.lit_furnace) return true;
+  if (b === BID.bed) return !(getMeta(x, y, z) & 4); // the foot half
+  return false;
+}
+// a cat sitting on top of this chest keeps it shut (Java's ChestBlock.isCatSittingOnChest)
+function catOnChest(x, y, z) { return ENT.some(c => c.type === 'cat' && !c.dead && !c.deathT && (c.sitting || c.perch) && Math.floor(c.x) === x && Math.floor(c.z) === z && c.y >= y + 0.5 && c.y < y + 1.6); }
 function catAI(e, dist) {
   const tame = e.owner === 'player';
   let mx = 0, mz = 0, sp = mobJSpeed(0.3 * 0.8); // (Java: movement 0.3, a stroll at 0.8)
-  if (tame && e.sitting) { walkPhysics(e, 0, 0, 0); return; }
-  const held = PL.held(), tempt = held && (held.id === IID.cod || held.id === IID.salmon) && dist < 10 && !PL.dead;
-  if (tame && (dist > 10 || (e.follow && dist > 5))) { e.follow = 1; // (Java's FollowOwnerGoal for cats: from 10 blocks to 5, a jump past 12)
+  if (e.calm > 0) e.calm--;
+  if (tame && e.sitting) { e.perch = null; walkPhysics(e, 0, 0, 0); return; }
+  const tempt = !tame && CAT_FISH(PL.held()) && dist < 10 && !PL.dead && !spectator() && !(e.calm > 0);
+  if (tempt) { // TemptGoal.canContinueToUse with canScare
+    const p = e.tp; if (p && dist < 6 && (Math.hypot(PL.x - p[0], PL.y - p[1], PL.z - p[2]) > 0.1 || Math.abs(PL.yaw - p[3]) > 5 * Math.PI / 180 || Math.abs(PL.pitch - p[4]) > 5 * Math.PI / 180)) { e.calm = 100; e.tp = null; }
+    else e.tp = [PL.x, PL.y, PL.z, PL.yaw, PL.pitch];
+  } else e.tp = null;
+  if (tame && (dist > 10 || (e.follow && dist > 5))) { e.follow = 1; e.perch = null; // (Java's FollowOwnerGoal for cats: from 10 blocks to 5, a jump past 12)
     if (dist > 12 && PL.onGround) { e.x = e.px = PL.x + (Math.random() - .5); e.y = e.py = PL.y; e.z = e.pz = PL.z + (Math.random() - .5); e.path = null; }
     else { faceTo(e, PL.x, PL.z); [mx, mz] = pathDir(e, PL.x, PL.y, PL.z); sp = mobJSpeed(0.3); }
-  } else if (!tame && tempt && PL.sneaking) { e.follow = 0; faceTo(e, PL.x, PL.z); if (dist > 2.5) [mx, mz] = pathDir(e, PL.x, PL.y, PL.z); sp = mobJSpeed(0.3 * 0.6); }
-  else if (!tame && dist < 16 && !PL.sneaking && !PL.dead && !spectator()) { const l = Math.hypot(e.x - PL.x, e.z - PL.z) || 1; mx = (e.x - PL.x) / l; mz = (e.z - PL.z) / l; e.yawTarget = Math.atan2(-mx, -mz); sp = mobJSpeed(0.3 * (dist < 7 ? 1.33 : 0.8)); } /* (Java's avoid goal: 16 blocks, running inside 7) */ // strays keep their distance
+    walkPhysics(e, mx, mz, sp); return;
+  }
+  e.follow = 0;
+  if (e.perch) { // CatSitOnBlockGoal: on its spot until the minute is up or the spot stops being one
+    const [x, y, z] = e.perch; e.perchT = (e.perchT || 0) + 1;
+    if (e.perchT > 1200 + 600 || !catPerchOk(x, y, z, e)) { e.perch = null; e.perchSit = 0; e.perchCd = 200 + Math.floor(Math.random() * 200); }
+    else if (e.perchSit) { e.vx = e.vz = 0; walkPhysics(e, 0, 0, 0); return; }
+    else if (Math.hypot(x + .5 - e.x, z + .5 - e.z) < 1.3 && Math.abs(e.y - y) < 2) { e.x = e.px = x + .5; e.z = e.pz = z + .5; e.y = e.py = y + (getBlock(x, y, z) === BID.bed ? 0.5625 : getBlock(x, y, z) === BID.lit_furnace ? 1 : 0.875); e.vy = 0; e.perchSit = 1; e.perchT = Math.max(e.perchT, 600 - Math.floor(Math.random() * 600)); walkPhysics(e, 0, 0, 0); return; }
+    else if (e.perchT > 600) { e.perch = null; e.perchCd = 200 + Math.floor(Math.random() * 200); } // it couldn't get there
+    else { faceTo(e, x + .5, z + .5); [mx, mz] = pathDir(e, x + .5, y + 1, z + .5); walkPhysics(e, mx, mz, mobJSpeed(0.3 * 0.8)); return; }
+  }
+  if (tame && --e.perchCd <= 0) { // look for a spot within 8 blocks
+    e.perchCd = 200 + Math.floor(Math.random() * 200);
+    const X = Math.floor(e.x), Y = Math.floor(e.y), Z = Math.floor(e.z); let best = null, bd = 1e9;
+    for (let a = -8; a <= 8; a++) for (let c = -8; c <= 8; c++) for (let k = -2; k <= 1; k++) { const d2 = a * a + c * c + k * k; if (d2 < bd && catPerchOk(X + a, Y + k, Z + c, e)) { bd = d2; best = [X + a, Y + k, Z + c]; } }
+    if (best) { e.perch = best; e.perchT = 0; e.perchSit = 0; e.goal = null; }
+  }
+  if (e.prey && (e.prey.dead || e.prey.deathT || tame || Math.hypot(e.prey.x - e.x, e.prey.z - e.z) > 16)) e.prey = null;
+  if (tempt) { faceTo(e, PL.x, PL.z); if (dist > 2.5) [mx, mz] = pathDir(e, PL.x, PL.y, PL.z); sp = mobJSpeed(0.3 * 0.6); }
+  else if (!tame && dist < 16 && !PL.dead && !spectator() && !creative()) { const l = Math.hypot(e.x - PL.x, e.z - PL.z) || 1; mx = (e.x - PL.x) / l; mz = (e.z - PL.z) / l; e.yawTarget = Math.atan2(-mx, -mz); sp = mobJSpeed(0.3 * (dist < 7 ? 1.33 : 0.8)); } // (Java's avoid goal: 16 blocks, running inside 7)
+  else if (e.prey) { // OcelotAttackGoal: up to it, a swipe of 3 a second
+    const t = e.prey, dd = Math.hypot(t.x - e.x, t.z - e.z); faceTo(e, t.x, t.z); [mx, mz] = pathDir(e, t.x, t.y, t.z); sp = mobJSpeed(0.3 * (dd > 4 ? 0.8 : 1.33));
+    if (dd < e.w * 2 + (t.w || 0.3) && Math.abs(t.y - e.y) < 1 && !(e.attackCd > 0)) { e.attackCd = 20; hurtMob(t, 3, e, mx, mz); }
+  }
   else {
+    if (!tame && Math.random() < 1 / 100) { const p = ENT.find(o => o.kind === 'mob' && !o.dead && !o.deathT && (o.type === 'rabbit' || (o.type === 'turtle' && o.baby)) && Math.hypot(o.x - e.x, o.z - e.z) < 10 && Math.abs(o.y - e.y) < 4); if (p) e.prey = p; }
     if (!e.goal && Math.random() < 1 / 100) e.goal = wanderGoal(e, 5);
     if (e.goal) { const gx = e.goal[0] - e.x, gz = e.goal[1] - e.z, gl = Math.hypot(gx, gz); if (gl < 0.6) e.goal = null; else { mx = gx / gl; mz = gz / gl; e.yawTarget = Math.atan2(-gx, -gz); } }
   }
+  if (e.attackCd > 0) e.attackCd--;
   if (e.love > 0) { const mate = ENT.find(o => o !== e && o.type === 'cat' && o.love > 0 && !o.dead && Math.hypot(o.x - e.x, o.z - e.z) < 8); if (mate) { faceTo(e, mate.x, mate.z); [mx, mz] = pathDir(e, mate.x, mate.y, mate.z); if (Math.hypot(mate.x - e.x, mate.z - e.z) < 1.2) { e.love = mate.love = 0; spawnMob('cat', e.x, e.y, e.z, { baby: true, owner: 'player', variant: Math.random() < 0.5 ? e.variant : mate.variant }); spawnXP(e.x, e.y + .5, e.z, 1 + Math.floor(Math.random() * 7)); } } }
   walkPhysics(e, mx, mz, sp);
 }
 function catInteract(e, h, d) {
   if (e.owner === 'player') {
-    if (d && (h.id === IID.cod || h.id === IID.salmon) && !e.baby && e.love <= 0) { e.love = 600; consume(); swing(); return true; }
-    e.sitting = e.sitting ? 0 : 1; swing(); play('hmm', { pitch: 1.8, vol: 0.4 }); return true;
+    if (d && d.key && d.key.endsWith('_dye')) { const c = DYES16.indexOf(d.key.slice(0, -4)); if (c >= 0 && c !== (e.collar != null ? e.collar : 14)) { e.collar = c; consume(); swing(); return true; } }
+    else if (d && CAT_FISH(h) && e.hp < (e.hpMax || e.def.hp)) { e.hp = Math.min(e.hpMax || e.def.hp, e.hp + 2); consume(); swing(); play('eat', { vol: 0.5 }); return true; } // healed by the fish's nutrition (2)
+    let bred = false; if (d && CAT_FISH(h) && !e.baby && e.love <= 0) { e.love = 600; consume(); bred = true; for (let i = 0; i < 5; i++) R.simpleParticle(e.x, e.y + .6, e.z, [1, 0.3, 0.4], { kind: 'heart', size: 0.12, vy: 1, grav: 0 }); }
+    if (!bred) { e.sitting = e.sitting ? 0 : 1; e.perch = null; e.perchSit = 0; play('hmm', { pitch: 1.8, vol: 0.4 }); }
+    swing(); return true;
   }
-  if (d && (h.id === IID.cod || h.id === IID.salmon)) {
-    consume(); swing();
-    if (Math.random() < 1 / 3) { e.owner = 'player'; e.persistent = true; e.sitting = 1; ADVT.tamed(e); for (let i = 0; i < 7; i++) R.simpleParticle(e.x, e.y + .6, e.z, [1, 0.3, 0.4], { kind: 'heart', size: 0.12, vy: 1, grav: 0 }); }
-    else for (let i = 0; i < 5; i++) R.simpleParticle(e.x, e.y + .6, e.z, [0.3, 0.3, 0.3], { kind: 'smoke', kind: 'smoke', size: 0.12, vy: 1, grav: 0 });
+  if (d && CAT_FISH(h)) {
+    consume(); swing(); e.persistent = true;
+    if (Math.random() < 1 / 3) { e.owner = 'player'; e.sitting = 1; e.prey = null; e.collar = 14; e.perchCd = 200; ADVT.tamed(e); for (let i = 0; i < 7; i++) R.simpleParticle(e.x, e.y + .6, e.z, [1, 0.3, 0.4], { kind: 'heart', size: 0.12, vy: 1, grav: 0 }); }
+    else for (let i = 0; i < 5; i++) R.simpleParticle(e.x, e.y + .6, e.z, [0.3, 0.3, 0.3], { kind: 'smoke', size: 0.12, vy: 1, grav: 0 });
     return true;
   }
   return false;
 }
+// the collar: a red band around the neck (any dye recolours it), drawn on a tame cat
+function catCollar(e, P) {
+  const tame = e.owner === 'player', head = P.head; if (!head) return;
+  if (!tame) { if (e.collarMesh) { head.remove(e.collarMesh); e.collarMesh = null; } return; }
+  if (!e.collarMesh) { const g = new THREE.Group(), m = new THREE.MeshBasicMaterial({ color: 0xffffff }), mc = e.mesh.userData.mc, sgn = mc ? 1 : -1;
+    for (const [w, hh, x, y] of [[5.4, 0.5, 0, 1.95], [5.4, 0.5, 0, -1.95], [0.5, 4.4, 2.45, 0], [0.5, 4.4, -2.45, 0]]) { const b = new THREE.Mesh(new THREE.BoxGeometry(w / 16, hh / 16, 1.2 / 16), m); b.position.set(x / 16, y / 16, sgn * 1.5 / 16); g.add(b); }
+    if (!mc) g.position.set(0, 9 / 16, -7.5 / 16); g.userData.m = m; head.add(g); e.collarMesh = g; }
+  const c = DYE_RGB[e.collar != null ? e.collar : 14], mat = e.mesh.userData.mat, L = mat && mat.color ? mat.color.r : 1;
+  e.collarMesh.userData.m.color.setRGB(c[0] * L, c[1] * L, c[2] * L);
+}
 function catAnim(e, P) {
-  if (P.tail) P.tail.rotation.x = e.sitting ? -0.2 : -0.7 + Math.sin(e.walk * 0.4) * 0.2;
-  if (e.sitting) { e.mesh.position.y -= 0.15; for (const n of ['rleg2', 'lleg2']) if (P[n]) P[n].rotation.x = 1.4; if (P.body) P.body.rotation.x = -0.4; } else if (P.body) P.body.rotation.x = 0;
+  catCollar(e, P);
+  if (P.tail) P.tail.rotation.x = e.sitting || e.perchSit ? -0.2 : -0.7 + Math.sin(e.walk * 0.4) * 0.2;
+  if (e.sitting || e.perchSit) { e.mesh.position.y -= 0.15; for (const n of ['rleg2', 'lleg2']) if (P[n]) P[n].rotation.x = 1.4; if (P.body) P.body.rotation.x = -0.4; } else if (P.body) P.body.rotation.x = 0;
 }
 // creepers (and phantoms) keep away from cats
 const catNear = (e, r = 6) => ENT.some(o => (o.type === 'cat' || o.type === 'ocelot') && !o.dead && !o.deathT && Math.hypot(o.x - e.x, o.z - e.z) < r && Math.abs(o.y - e.y) < 4);
@@ -295,7 +354,9 @@ function foxAnim(e, P) {
 Object.assign(MOBDEF, {
   horse: HORSE_DEF('horse', '말'), donkey: { ...HORSE_DEF('donkey', '당나귀'), h: 1.5, mates: { horse: 'mule' } }, mule: { ...HORSE_DEF('mule', '노새'), h: 1.6, food: null },
   cat: { hp: 10, w: 0.3, h: 0.7, speed: 0.07, xp: 2, snd: 'hmm', drops: [['string', 0, 2]], parts: CAT_M.parts, tex: () => CAT_M.tex(0), vtex: v => CAT_M.tex(v), variant: () => (Math.random() * 10) | 0,
-    ai: catAI, anim: catAnim, interact: catInteract },
+    ai: catAI, anim: catAnim, interact: catInteract, noFall: true,
+    save: e => ({ collar: e.collar != null ? e.collar : null }), init: (e, o) => { if (o.collar != null) e.collar = o.collar; },
+    initVariant: () => Math.floor(Math.random() * (MOON_SIZE[moonPhase()] === 1 ? 11 : 10)) }, // (a full moon may bring an all-black one)
   rabbit: { hp: 3, w: 0.2, h: 0.5, speed: 0.09, xp: 2, snd: 'hmm', drops: [['rabbit', 0, 1], ['rabbit_hide', 0, 1]], extraDrop: [['rabbit_foot', 0.1]], parts: RABBIT_M.parts, tex: () => RABBIT_M.tex(0), vtex: v => RABBIT_M.tex(v),
     variant: () => 0, initVariant: rabbitVariant, food: ['carrot', 'golden_carrot', 'dandelion'], ai: rabbitAI },
   fox: { hp: 10, w: 0.35, h: 0.7, speed: 0.08, xp: 2, snd: 'hmm', drops: [], parts: FOX_M.parts, tex: () => FOX_M.tex(0), vtex: v => FOX_M.tex(v), variant: () => 0,
